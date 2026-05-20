@@ -41,6 +41,7 @@ func setDefaultConfig() {
 	// Integration modules
 	setModuleLogDefaults("mqtt", false)        // MQTT client (disabled by default)
 	setModuleLogDefaults("birdweather", false) // BirdWeather integration (disabled by default)
+	setModuleLogDefaults("luistervink", false) // Luistervink integration (disabled by default)
 	setModuleLogDefaults("weather", false)     // Weather providers (disabled by default)
 	setModuleLogDefaults("ebird", false)       // eBird integration (disabled by default)
 
@@ -219,6 +220,18 @@ func setDefaultConfig() {
 	viper.SetDefault("realtime.birdweather.retrysettings.initialdelay", 60)
 	viper.SetDefault("realtime.birdweather.retrysettings.maxdelay", 3600)
 	viper.SetDefault("realtime.birdweather.retrysettings.backoffmultiplier", 2.0)
+
+	// Luistervink configuration
+	viper.SetDefault("realtime.luistervink.enabled", false)
+	viper.SetDefault("realtime.luistervink.debug", false)
+	viper.SetDefault("realtime.luistervink.id", "")
+	viper.SetDefault("realtime.luistervink.threshold", 0.7)
+	viper.SetDefault("realtime.luistervink.locationaccuracy", 0)
+	viper.SetDefault("realtime.luistervink.retrysettings.enabled", true)
+	viper.SetDefault("realtime.luistervink.retrysettings.maxretries", 5)
+	viper.SetDefault("realtime.luistervink.retrysettings.initialdelay", 60)
+	viper.SetDefault("realtime.luistervink.retrysettings.maxdelay", 3600)
+	viper.SetDefault("realtime.luistervink.retrysettings.backoffmultiplier", 2.0)
 
 	// eBird configuration
 	viper.SetDefault("realtime.ebird.enabled", false)

@@ -195,6 +195,102 @@ func (a *BirdWeatherAction) Execute(_ context.Context, data any) error {
 	return nil
 }
 
+// Execute sends the note to the Luistervink API
+func (a *LuistervinkAction) Execute(_ context.Context, data any) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	// Check event frequency (supports scientific name lookup)
+	if !a.EventTracker.TrackEventWithNames(a.Result.Species.CommonName, a.Result.Species.ScientificName, LuistervinkSubmit) {
+		return nil
+	}
+
+	// Early check if Luistervink is still enabled in settings
+	if !a.Settings.Realtime.Luistervink.Enabled {
+		return nil // Silently exit if Luistervink was disabled after this action was created
+	}
+
+	// Threshold check
+	if a.Result.Confidence < float64(a.Settings.Realtime.Luistervink.Threshold) {
+		if a.Settings.Debug {
+			GetLogger().Debug("Skipping Luistervink upload due to low confidence",
+				logger.String("component", "analysis.processor.actions"),
+				logger.String("detection_id", a.CorrelationID),
+				logger.String("species", a.Result.Species.CommonName),
+				logger.Float64("confidence", a.Result.Confidence),
+				logger.Float64("threshold", float64(a.Settings.Realtime.Luistervink.Threshold)),
+				logger.String("operation", "luistervink_threshold_check"))
+		}
+		return nil
+	}
+
+	// Safe check for nil LvClient
+	if a.LvClient == nil {
+		// Client initialization failures indicate configuration issues that require
+		// manual intervention (e.g., missing API keys, disabled service)
+		// Retrying won't fix these problems, so mark as non-retryable
+		return errors.Newf("Luistervink client is not initialized").
+			Component("analysis.processor").
+			Category(errors.CategoryIntegration).
+			Context("operation", "luistervink_upload").
+			Context("integration", "luistervink").
+			Context("retryable", false). // Configuration error - not retryable
+			Context("config_section", "realtime.luistervink").
+			Build()
+	}
+
+	// Convert Result to Note for the Luistervink API (backward compatible)
+	note := datastore.NoteFromResult(&a.Result)
+	pcmData := a.pcmData
+
+	// Try to publish with appropriate error handling
+	if err := a.LvClient.Publish(&note, pcmData); err != nil {
+		// Sanitize error before logging
+		sanitizedErr := privacy.WrapError(err)
+		GetLogger().Error("Failed to upload to Luistervink",
+			logger.String("component", "analysis.processor.actions"),
+			logger.String("detection_id", a.CorrelationID),
+			logger.Error(sanitizedErr),
+			logger.String("species", a.Result.Species.CommonName),
+			logger.String("scientific_name", a.Result.Species.ScientificName),
+			logger.Float64("confidence", a.Result.Confidence),
+			logger.String("clip_name", a.Result.ClipName),
+			logger.Bool("retry_enabled", a.RetryConfig.Enabled),
+			logger.String("operation", "luistervink_upload"))
+		if !a.RetryConfig.Enabled {
+			// Send notification for non-retryable failures
+			notification.NotifyIntegrationFailure("Luistervink", err)
+		}
+		// Network and API errors are typically transient and may succeed on retry:
+		// - Temporary network outages
+		// - API rate limiting
+		// - Server-side temporary failures
+		// The job queue will handle exponential backoff for these retryable errors
+		return errors.New(err).
+			Component("analysis.processor").
+			Category(errors.CategoryIntegration).
+			Context("operation", "luistervink_upload").
+			Context("species", a.Result.Species.CommonName).
+			Context("confidence", a.Result.Confidence).
+			Context("clip_name", a.Result.ClipName).
+			Context("integration", "luistervink").
+			Context("retryable", true). // Network/API errors are typically retryable
+			Build()
+	}
+
+	if a.Settings.Debug {
+		GetLogger().Debug("Successfully uploaded to Luistervink",
+			logger.String("component", "analysis.processor.actions"),
+			logger.String("detection_id", a.CorrelationID),
+			logger.String("species", a.Result.Species.CommonName),
+			logger.String("scientific_name", a.Result.Species.ScientificName),
+			logger.Float64("confidence", a.Result.Confidence),
+			logger.String("clip_name", a.Result.ClipName),
+			logger.String("operation", "luistervink_upload_success"))
+	}
+	return nil
+}
+
 // Execute sends the note to the MQTT broker.
 // Transient connection errors (EOF, not connected) are logged as warnings and
 // do NOT fail the CompositeAction — the detection is already saved to the database.

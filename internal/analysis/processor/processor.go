@@ -28,6 +28,7 @@ import (
 	"github.com/tphakala/birdnet-go/internal/detection"
 	"github.com/tphakala/birdnet-go/internal/imageprovider"
 	"github.com/tphakala/birdnet-go/internal/logger"
+	"github.com/tphakala/birdnet-go/internal/luistervink"
 	"github.com/tphakala/birdnet-go/internal/mqtt"
 	"github.com/tphakala/birdnet-go/internal/notification"
 	"github.com/tphakala/birdnet-go/internal/observability"
@@ -64,6 +65,8 @@ type Processor struct {
 	log                  logger.Logger // Logger inherited from analysis package with "processor" child module
 	BwClient             *birdweather.BwClient
 	bwClientMutex        sync.RWMutex // Mutex to protect BwClient access
+	LvClient             *luistervink.LvClient
+	lvClientMutex        sync.RWMutex // Mutex to protect LvClient access
 	MqttClient           mqtt.Client
 	mqttMutex            sync.RWMutex // Mutex to protect MQTT client access
 	mqttNotReadyWarnOnce sync.Once    // Ensures the "client not ready" warning logs at most once per process to avoid flood
@@ -554,6 +557,20 @@ func New(settings *conf.Settings, ds datastore.Interface, bn *classifier.Orchest
 
 	// Initialize BirdWeather client if enabled
 	p.initBirdWeatherClient(settings)
+
+	// Initialize Luistervink client if enabled in settings
+	if settings.Realtime.Luistervink.Enabled {
+		var err error
+		lvClient, err := luistervink.New(settings)
+		if err != nil {
+			GetLogger().Error("Failed to create Luistervink client",
+				logger.Error(err),
+				logger.String("operation", "luistervink_client_init"),
+				logger.String("integration", "luistervink"))
+		} else {
+			p.SetLvClient(lvClient) // Use setter for thread safety
+		}
+	}
 
 	// Initialize MQTT client if enabled in settings
 	p.initializeMQTT(settings)
@@ -2055,6 +2072,32 @@ func (p *Processor) getDefaultActions(det *Detections) []Action {
 		}
 	}
 
+	// Add LuistervinkAction if enabled and client is initialized
+	// NOTE: Luistervink runs independently (doesn't need detection ID from database)
+	if settings.Realtime.Luistervink.Enabled {
+		lvClient := p.GetLvClient() // Use getter for thread safety
+		if lvClient != nil {
+			// Create Luistervink retry config from settings
+			lvRetryConfig := jobqueue.RetryConfig{
+				Enabled:      settings.Realtime.Luistervink.RetrySettings.Enabled,
+				MaxRetries:   settings.Realtime.Luistervink.RetrySettings.MaxRetries,
+				InitialDelay: time.Duration(settings.Realtime.Luistervink.RetrySettings.InitialDelay) * time.Second,
+				MaxDelay:     time.Duration(settings.Realtime.Luistervink.RetrySettings.MaxDelay) * time.Second,
+				Multiplier:   settings.Realtime.Luistervink.RetrySettings.BackoffMultiplier,
+			}
+
+			actions = append(actions, &LuistervinkAction{
+				Settings:      settings,
+				EventTracker:  p.GetEventTracker(),
+				LvClient:      lvClient,
+				Result:        det.Result, // Domain model (single source of truth)
+				pcmData:       det.pcmData3s,
+				RetryConfig:   lvRetryConfig,
+				CorrelationID: det.CorrelationID,
+			})
+		}
+	}
+
 	// Check if UpdateRangeFilterAction needs to be executed for the day
 	// Use atomic check-and-set to prevent race conditions (see GitHub issue #1357)
 	// This ensures only ONE goroutine will trigger the daily range filter update,
@@ -2213,6 +2256,31 @@ func (p *Processor) DisconnectBwClient() {
 	if p.BwClient != nil {
 		p.BwClient.Close()
 		p.BwClient = nil
+	}
+}
+
+// GetLvClient safely returns the current Luistervink client
+func (p *Processor) GetLvClient() *luistervink.LvClient {
+	p.lvClientMutex.RLock()
+	defer p.lvClientMutex.RUnlock()
+	return p.LvClient
+}
+
+// SetLvClient safely sets a new Luistervink client
+func (p *Processor) SetLvClient(client *luistervink.LvClient) {
+	p.lvClientMutex.Lock()
+	defer p.lvClientMutex.Unlock()
+	p.LvClient = client
+}
+
+// DisconnectLvClient safely disconnects and removes the Luistervink client
+func (p *Processor) DisconnectLvClient() {
+	p.lvClientMutex.Lock()
+	defer p.lvClientMutex.Unlock()
+	// Call the Close method if the client exists
+	if p.LvClient != nil {
+		p.LvClient.Close()
+		p.LvClient = nil
 	}
 }
 

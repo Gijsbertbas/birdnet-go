@@ -18,6 +18,7 @@ import (
 	"github.com/tphakala/birdnet-go/internal/datastore"
 	"github.com/tphakala/birdnet-go/internal/detection"
 	"github.com/tphakala/birdnet-go/internal/imageprovider"
+	"github.com/tphakala/birdnet-go/internal/luistervink"
 	"github.com/tphakala/birdnet-go/internal/mqtt"
 )
 
@@ -159,6 +160,18 @@ type BirdWeatherAction struct {
 	mu            sync.Mutex // Protect concurrent access to Result and pcmData
 }
 
+type LuistervinkAction struct {
+	Settings      *conf.Settings
+	Result        detection.Result // Domain model (single source of truth)
+	pcmData       []byte
+	LvClient      *luistervink.LvClient
+	EventTracker  *EventTracker
+	RetryConfig   jobqueue.RetryConfig // Configuration for retry behavior
+	Description   string
+	CorrelationID string     // Detection correlation ID for log tracking
+	mu            sync.Mutex // Protect concurrent access to Result and pcmData
+}
+
 type MqttAction struct {
 	Settings       *conf.Settings
 	Result         detection.Result // Domain model (single source of truth)
@@ -259,6 +272,14 @@ func (a *BirdWeatherAction) GetDescription() string {
 		return a.Description
 	}
 	return "Upload detection to BirdWeather"
+}
+
+// GetDescription returns a human-readable description of the LuistervinkAction
+func (a *LuistervinkAction) GetDescription() string {
+	if a.Description != "" {
+		return a.Description
+	}
+	return "Upload detection to Luistervink"
 }
 
 // GetDescription returns a human-readable description of the MqttAction

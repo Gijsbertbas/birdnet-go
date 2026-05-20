@@ -341,6 +341,16 @@ type BirdweatherSettings struct {
 	RetrySettings    RetrySettings `yaml:"retrysettings" json:"retrySettings"`       // settings for retry mechanism
 }
 
+// LuistervinkSettings contains settings for Luistervink API integration.
+type LuistervinkSettings struct {
+	Enabled          bool          `json:"enabled"`          // true to enable luistervink uploads
+	Debug            bool          `json:"debug"`            // true to enable debug mode
+	ID               string        `json:"id"`               // luistervink station ID
+	Threshold        float64       `json:"threshold"`        // threshold for prediction confidence for uploads
+	LocationAccuracy float64       `json:"locationAccuracy"` // accuracy of location in meters
+	RetrySettings    RetrySettings `json:"retrySettings"`    // settings for retry mechanism
+}
+
 // EBirdSettings contains settings for eBird API integration.
 type EBirdSettings struct {
 	Enabled  bool   `yaml:"enabled" json:"enabled"`   // true to enable eBird integration
@@ -792,6 +802,7 @@ type RealtimeSettings struct {
 	} `yaml:"log" json:"log"`
 	LogDeduplication LogDeduplicationSettings `yaml:"logdeduplication" json:"logDeduplication"` // Log deduplication settings
 	Birdweather      BirdweatherSettings      `yaml:"birdweather" json:"birdweather"`           // Birdweather integration settings
+	Luistervink      LuistervinkSettings      `json:"luistervink"`                              // Luistervink integration settings
 	EBird            EBirdSettings            `yaml:"ebird" json:"ebird"`                       // eBird integration settings
 	OpenWeather      OpenWeatherSettings      `yaml:"-" json:"-"`                               // OpenWeather integration settings
 	PrivacyFilter    PrivacyFilterSettings    `yaml:"privacyfilter" json:"privacyFilter"`       // Privacy filter settings

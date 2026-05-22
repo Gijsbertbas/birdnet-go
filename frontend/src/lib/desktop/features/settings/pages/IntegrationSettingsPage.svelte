@@ -56,7 +56,6 @@
   import { loggers } from '$lib/utils/logger';
   import { safeArrayAccess } from '$lib/utils/security';
   import { hasSettingsChanged } from '$lib/utils/settingsChanges';
-  import { getCsrfToken } from '$lib/utils/api';
   import { buildAppUrl } from '$lib/utils/urlHelpers';
   import CertificateField from '$lib/desktop/components/forms/CertificateField.svelte';
   import CertificateInfoCard from '$lib/desktop/components/ui/CertificateInfoCard.svelte';

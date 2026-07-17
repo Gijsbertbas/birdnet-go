@@ -21,6 +21,7 @@ import (
 	"github.com/tphakala/birdnet-go/internal/audiocore/ffmpeg"
 	"github.com/tphakala/birdnet-go/internal/conf"
 	"github.com/tphakala/birdnet-go/internal/datastore"
+	"github.com/tphakala/birdnet-go/internal/detection"
 	"github.com/tphakala/birdnet-go/internal/errors"
 	"github.com/tphakala/birdnet-go/internal/logger"
 )
@@ -44,12 +45,10 @@ const (
 
 	// detectionDurationSeconds is the duration added to timestamp for end time
 	detectionDurationSeconds = 3
-)
 
-// BirdNET algorithm constants
-const (
-	// birdnetAlgorithmVersion is the BirdNET model version identifier for API submissions
-	birdnetAlgorithmVersion = "2p4"
+	// maxModelLength is the maximum length of the model identifier string
+	// accepted by the Luistervink detection endpoint.
+	maxModelLength = 100
 )
 
 // Geographic constants
@@ -140,7 +139,7 @@ func closeResponseBody(resp *http.Response) {
 type Interface interface {
 	Publish(note *datastore.Note, pcmData []byte) error
 	UploadSoundscape(timestamp string, pcmData []byte) (soundscapeID string, err error)
-	PostDetection(soundscapeID, timestamp, commonName, scientificName string, confidence float64) error
+	PostDetection(soundscapeID, timestamp, commonName, scientificName string, confidence float64, model *string) error
 	TestConnection(ctx context.Context, resultChan chan<- TestResult)
 	Close()
 }
@@ -491,6 +490,27 @@ func encodeFlacUsingFFmpeg(ctx context.Context, pcmData []byte, ffmpegPath strin
 	return buffer, nil
 }
 
+// buildModelString constructs the AI model identifier ("Name Version") sent to
+// the Luistervink detection endpoint. It returns nil when no model name is
+// available so the field serializes to JSON null, and truncates the result to
+// maxModelLength characters to satisfy the endpoint's length constraint.
+func buildModelString(m detection.ModelInfo) *string {
+	name := strings.TrimSpace(m.Name)
+	if name == "" {
+		return nil
+	}
+	model := name
+	if version := strings.TrimSpace(m.Version); version != "" {
+		model = name + " " + version
+	}
+	if len(model) > maxModelLength {
+		// Truncate on a valid UTF-8 boundary; byte-slicing alone could split a
+		// multi-byte rune. Model names are ASCII today, so this is defensive.
+		model = strings.ToValidUTF8(model[:maxModelLength], "")
+	}
+	return &model
+}
+
 // parseDouble safely parses a string to float64, returning defaultValue on error.
 func parseDouble(s string, defaultValue float64) float64 {
 	val, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
@@ -603,7 +623,7 @@ func (l *LvClient) UploadSoundscape(timestamp string, pcmData []byte) (soundscap
 
 // PostDetection posts a detection to the Luistervink API matching the specified soundscape ID.
 // The actual API endpoint is POST /api/detections/ with device token as query parameter.
-func (l *LvClient) PostDetection(soundscapeID, timestamp, commonName, scientificName string, confidence float64) (err error) {
+func (l *LvClient) PostDetection(soundscapeID, timestamp, commonName, scientificName string, confidence float64, model *string) (err error) {
 	log := GetLogger()
 
 	// Track performance timing for telemetry
@@ -661,6 +681,7 @@ func (l *LvClient) PostDetection(soundscapeID, timestamp, commonName, scientific
 	// Prepare JSON payload matching the actual API schema
 	// Required: timestamp, scientificName, lat, lon, confidence, soundscapeId
 	// Optional: commonName, soundscapeStartTime, soundscapeEndTime
+	// model is a pointer so it serializes to JSON null when the AI model is unknown.
 	postData := struct {
 		Timestamp           string  `json:"timestamp"`
 		ScientificName      string  `json:"scientificName"`
@@ -671,6 +692,7 @@ func (l *LvClient) PostDetection(soundscapeID, timestamp, commonName, scientific
 		CommonName          string  `json:"commonName,omitempty"`
 		SoundscapeStartTime float64 `json:"soundscapeStartTime,omitempty"`
 		SoundscapeEndTime   float64 `json:"soundscapeEndTime,omitempty"`
+		Model               *string `json:"model"`
 	}{
 		Timestamp:           timestamp,
 		ScientificName:      scientificName,
@@ -681,6 +703,7 @@ func (l *LvClient) PostDetection(soundscapeID, timestamp, commonName, scientific
 		CommonName:          commonName,
 		SoundscapeStartTime: soundscapeStartTime,
 		SoundscapeEndTime:   soundscapeEndTime,
+		Model:               model,
 	}
 
 	// Marshal JSON data
@@ -740,7 +763,7 @@ func (l *LvClient) PostDetection(soundscapeID, timestamp, commonName, scientific
 // PostTestDetection posts a detection to the Luistervink test API endpoint.
 // This is used for integration testing and does not affect production data.
 // The test endpoint is POST /api/detections/test/ with device token as query parameter.
-func (l *LvClient) PostTestDetection(soundscapeID, timestamp, commonName, scientificName string, confidence float64) (err error) {
+func (l *LvClient) PostTestDetection(soundscapeID, timestamp, commonName, scientificName string, confidence float64, model *string) (err error) {
 	log := GetLogger()
 
 	// Track performance timing for telemetry
@@ -796,6 +819,7 @@ func (l *LvClient) PostTestDetection(soundscapeID, timestamp, commonName, scient
 		logger.Float64("soundscape_end_time", soundscapeEndTime))
 
 	// Prepare JSON payload matching the actual API schema
+	// model is a pointer so it serializes to JSON null when the AI model is unknown.
 	postData := struct {
 		Timestamp           string  `json:"timestamp"`
 		ScientificName      string  `json:"scientificName"`
@@ -806,6 +830,7 @@ func (l *LvClient) PostTestDetection(soundscapeID, timestamp, commonName, scient
 		CommonName          string  `json:"commonName,omitempty"`
 		SoundscapeStartTime float64 `json:"soundscapeStartTime,omitempty"`
 		SoundscapeEndTime   float64 `json:"soundscapeEndTime,omitempty"`
+		Model               *string `json:"model"`
 	}{
 		Timestamp:           timestamp,
 		ScientificName:      scientificName,
@@ -816,6 +841,7 @@ func (l *LvClient) PostTestDetection(soundscapeID, timestamp, commonName, scient
 		CommonName:          commonName,
 		SoundscapeStartTime: soundscapeStartTime,
 		SoundscapeEndTime:   soundscapeEndTime,
+		Model:               model,
 	}
 
 	// Marshal JSON data
@@ -910,12 +936,16 @@ func (l *LvClient) Publish(note *datastore.Note, pcmData []byte) (err error) {
 	// Use fixed soundscape ID of "0" (no audio upload)
 	soundscapeID := "0"
 
+	// Build the AI model identifier ("Name Version") that produced this detection.
+	// Nil when unknown, so it serializes to JSON null in the payload.
+	model := buildModelString(note.Model)
+
 	// Post the detection details to Luistervink
 	log.Debug("Calling PostDetection",
 		logger.String("soundscape_id", soundscapeID),
 		logger.String("timestamp", timestamp),
 		logger.Any("note", note))
-	err = l.PostDetection(soundscapeID, timestamp, note.CommonName, note.ScientificName, note.Confidence)
+	err = l.PostDetection(soundscapeID, timestamp, note.CommonName, note.ScientificName, note.Confidence, model)
 	if err != nil {
 		log.Error("Publish failed: Error during detection post",
 			logger.String("soundscape_id", soundscapeID),

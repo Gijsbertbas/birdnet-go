@@ -27,7 +27,7 @@ The package provides a client interface for interacting with the Luistervink API
 type Interface interface {
     Publish(note *datastore.Note, pcmData []byte) error
     UploadSoundscape(timestamp string, pcmData []byte) (soundscapeID string, err error)
-    PostDetection(soundscapeID, timestamp, commonName, scientificName string, confidence float64) error
+    PostDetection(soundscapeID, timestamp, commonName, scientificName string, confidence float64, model *string) error
     TestConnection(ctx context.Context, resultChan chan<- TestResult)
     Close()
 }

@@ -2736,9 +2736,9 @@ download_base_config() {
     
     # Download new config to temporary file first
     local temp_config="/tmp/config.yaml.new"
-    if ! curl -s --fail https://raw.githubusercontent.com/gijsbertbas/birdnet-go/main/internal/conf/config.yaml > "$temp_config"; then
+    if ! curl -s --fail https://raw.githubusercontent.com/Wilder-Insights-Lab/birdnet-go/main/internal/conf/config.yaml > "$temp_config"; then
         # Collect diagnostic information about the download failure
-        local curl_error=$(curl -v --fail https://raw.githubusercontent.com/gijsbertbas/birdnet-go/main/internal/conf/config.yaml 2>&1 | tail -5 | tr '\n' ' ' | sed 's/"/\\"/g')
+        local curl_error=$(curl -v --fail https://raw.githubusercontent.com/Wilder-Insights-Lab/birdnet-go/main/internal/conf/config.yaml 2>&1 | tail -5 | tr '\n' ' ' | sed 's/"/\\"/g')
         local dns_test="unknown"
         local http_test="unknown"
 
@@ -2758,7 +2758,7 @@ download_base_config() {
 
         local diagnostic_json=$(cat <<EOF
 {
-    "url": "https://raw.githubusercontent.com/gijsbertbas/birdnet-go/main/internal/conf/config.yaml",
+    "url": "https://raw.githubusercontent.com/Wilder-Insights-Lab/birdnet-go/main/internal/conf/config.yaml",
     "curl_error": "$(echo "$curl_error" | head -c 500)",
     "dns_resolution": "$dns_test",
     "http_connectivity": "$http_test",
